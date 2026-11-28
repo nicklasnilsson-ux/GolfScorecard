@@ -21,8 +21,12 @@ data class Scorecard(
     val createdAt: Long,
     val courseId: String,
     val tee: String,
-    val players: List<SavedPlayer>
-)
+    val players: List<SavedPlayer>,
+    /** Tidpunkt då rundan avslutades, eller null om den pågår. */
+    val completedAt: Long? = null
+) {
+    val isCompleted: Boolean get() = completedAt != null
+}
 
 fun scorecardNameFor(timestamp: Long): String =
     SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(timestamp))
@@ -71,6 +75,7 @@ class ScorecardRepository(context: Context) {
         put("createdAt", card.createdAt)
         put("courseId", card.courseId)
         put("tee", card.tee)
+        card.completedAt?.let { put("completedAt", it) }
         put("players", JSONArray().apply {
             card.players.forEach { p ->
                 put(JSONObject().apply {
@@ -101,7 +106,8 @@ class ScorecardRepository(context: Context) {
             createdAt = obj.getLong("createdAt"),
             courseId = obj.getString("courseId"),
             tee = obj.getString("tee"),
-            players = players
+            players = players,
+            completedAt = if (obj.has("completedAt")) obj.getLong("completedAt") else null
         )
     }
 }

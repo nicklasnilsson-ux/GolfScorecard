@@ -20,7 +20,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -68,6 +69,8 @@ fun SummaryScreen(
     playerNames: List<String>,
     handicapIndexes: List<Double>,
     strokesByPlayer: List<List<Int>>,
+    isCompleted: Boolean,
+    onResume: () -> Unit,
     onBack: () -> Unit
 ) {
     var selectedPlayer by rememberSaveable { mutableIntStateOf(0) }
@@ -78,19 +81,17 @@ fun SummaryScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("Scorekort", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text(
-                            text = "$title · Slinga ${course.name} · Tee $tee",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
-                        )
+            AppTopBar(
+                title = "Scorekort",
+                subtitle = "$title · Slinga ${course.name} · Tee $tee",
+                onBack = onBack,
+                actions = {
+                    if (isCompleted) {
+                        TextButton(onClick = onResume, modifier = Modifier.padding(end = 4.dp)) {
+                            Text("Återuppta", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                        }
                     }
-                },
-                navigationIcon = { BackButton(onBack) }
+                }
             )
         }
     ) { paddingValues ->
@@ -198,8 +199,12 @@ private fun SummaryTable(rows: List<SummaryRow>, modifier: Modifier = Modifier) 
         // Rubrikrad + alla rader delar på höjden; texten skalas efter radhöjden.
         val dividers = rows.count { !it.isTotal }
         val rowHeight = (maxHeight - DividerThickness * dividers) / (rows.size + 1)
-        val baseSize = (rowHeight.value * 0.48f).coerceIn(11f, 18f).sp
-        val strokesSize = (rowHeight.value * 0.6f).coerceIn(13f, 24f).sp
+        // Texten följer systemets textstorlek men begränsas så att raden alltid ryms (inget skrollande).
+        val density = LocalDensity.current
+        val fitBase = with(density) { (rowHeight * 0.55f).toSp() }
+        val fitStrokes = with(density) { (rowHeight * 0.7f).toSp() }
+        val baseSize = if (fitBase.value < 16f) fitBase else 16.sp
+        val strokesSize = if (fitStrokes.value < 21f) fitStrokes else 21.sp
         Column(modifier = Modifier.fillMaxSize()) {
             TableRow(
                 cells = listOf("Hål", "Par", "Index", "Slag", "Poäng"),

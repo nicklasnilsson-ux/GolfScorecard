@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -52,6 +54,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nicnil.golfscorecard.ui.theme.GolfTheme
@@ -200,7 +203,7 @@ fun DistanceScreen(
                     }
                     else -> Unit
                 }
-                Box(modifier = Modifier.weight(1f))
+                Box(modifier = Modifier.weight(0.01f))
                 if (measurePoint != null) {
                     val spoken = listOfNotNull(
                         playerToPoint?.let { "Till punkten $it meter" },
@@ -209,10 +212,11 @@ fun DistanceScreen(
                     MapChip(
                         text = "Rensa mätning",
                         onClick = { measurePoint = null },
-                        description = "$spoken. Rensa mätning."
+                        description = "$spoken. Rensa mätning.",
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                 } else if (status is LocationStatus.Active) {
-                    MapChip("Tryck på kartan för att mäta")
+                    MapChip("Tryck på kartan för att mäta", modifier = Modifier.weight(1f, fill = false))
                 }
             }
             Text(
@@ -300,7 +304,8 @@ private fun DistancePanel(distances: GreenDistances?) {
     val divider = onHighlight.copy(alpha = 0.3f)
     Card(
         modifier = Modifier
-            .width(PanelWidth)
+            .widthIn(min = PanelWidth)
+            .width(IntrinsicSize.Max)
             .clearAndSetSemantics {
                 liveRegion = LiveRegionMode.Polite
                 contentDescription = if (distances == null) {
@@ -337,22 +342,32 @@ private fun PanelValue(label: String, value: String, size: androidx.compose.ui.u
 }
 
 @Composable
-private fun MapChip(text: String, onClick: (() -> Unit)? = null, description: String? = null) {
-    val modifier = if (description != null) Modifier.semantics { contentDescription = description } else Modifier
+private fun MapChip(
+    text: String,
+    onClick: (() -> Unit)? = null,
+    description: String? = null,
+    modifier: Modifier = Modifier
+) {
+    val chipModifier = if (description != null) {
+        modifier.semantics { contentDescription = description }
+    } else {
+        modifier
+    }
     val content: @Composable () -> Unit = {
         Text(
             text,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
             fontSize = 15.sp,
             fontWeight = FontWeight.SemiBold,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
     if (onClick != null) {
-        Surface(onClick = onClick, modifier = modifier, shape = RoundedCornerShape(50), color = ChipColor,
+        Surface(onClick = onClick, modifier = chipModifier, shape = RoundedCornerShape(50), color = ChipColor,
             contentColor = Color.White, content = content)
     } else {
-        Surface(modifier = modifier, shape = RoundedCornerShape(50), color = ChipColor,
+        Surface(modifier = chipModifier, shape = RoundedCornerShape(50), color = ChipColor,
             contentColor = Color.White, content = content)
     }
 }
