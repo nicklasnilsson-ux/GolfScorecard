@@ -2,6 +2,13 @@ package com.nicnil.golfscorecard
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -171,16 +178,26 @@ private class HoleFrame(holeLine: List<LatLng>, green: GreenGeo, features: List<
 /**
  * Skärmtransform för en given ritstorlek: hålet centreras och skalas så att det får plats
  * inom ytan som blir kvar efter [padding] (t.ex. under en panel), medan kartan ritas över hela ytan.
+ * [zoom] och [pan] (pixlar) läggs på ovanpå grundläget där hela hålet syns.
  */
-private class ScreenTransform(frame: HoleFrame, size: Size, padding: FloatArray) {
+private class ScreenTransform(
+    frame: HoleFrame,
+    size: Size,
+    padding: FloatArray,
+    zoom: Float = 1f,
+    pan: Offset = Offset.Zero
+) {
     private val b = frame.bounds
     private val innerWidth = (size.width - padding[0] - padding[2]).coerceAtLeast(1f)
     private val innerHeight = (size.height - padding[1] - padding[3]).coerceAtLeast(1f)
-    private val scale = min(innerWidth / (b.maxX - b.minX), innerHeight / (b.maxY - b.minY))
+    private val scale = min(innerWidth / (b.maxX - b.minX), innerHeight / (b.maxY - b.minY)) * zoom
     private val centerX = (b.minX + b.maxX) / 2
     private val centerY = (b.minY + b.maxY) / 2
-    private val halfWidth = padding[0] + innerWidth / 2
-    private val halfHeight = padding[1] + innerHeight / 2
+
+    /** Skärmpunkt där hålets mitt hamnar när kartan inte är zoomad. */
+    val anchor = Offset(padding[0] + innerWidth / 2, padding[1] + innerHeight / 2)
+    private val halfWidth = anchor.x + pan.x
+    private val halfHeight = anchor.y + pan.y
 
     /** Meter per pixel → pixlar per meter. */
     val pixelsPerMeter: Float get() = scale.toFloat()
@@ -219,18 +236,54 @@ fun HoleMap(
     val playerXY = player?.let { frame.toFrame(it.position) }
     val playerOutsideMap = playerXY != null && !frame.bounds.contains(playerXY)
 
+    // Zoom och panorering nollställs när hålet (eller teen) byts, eftersom frame då är ny.
+    var zoom by remember(frame) { mutableFloatStateOf(1f) }
+    var pan by remember(frame) { mutableStateOf(Offset.Zero) }
+
+    /** Zoomar med [factor] kring skärmpunkten [focus] och flyttar [panChange]; håller kartan inom rimliga gränser. */
+    fun applyZoom(focus: Offset, factor: Float, panChange: Offset, viewSize: Size) {
+        val anchor = transformHolder[0]?.anchor ?: Offset(viewSize.width / 2, viewSize.height / 2)
+        val newZoom = (zoom * factor).coerceIn(MIN_ZOOM, MAX_ZOOM)
+        val f = newZoom / zoom
+        // Punkten under fingrarna ligger kvar på samma ställe på skärmen.
+        val origin = anchor + pan
+        val newOrigin = focus - (focus - origin) * f + panChange
+        var newPan = newOrigin - anchor
+        val maxX = (newZoom - 1f) * viewSize.width * 0.6f
+        val maxY = (newZoom - 1f) * viewSize.height * 0.6f
+        newPan = Offset(newPan.x.coerceIn(-maxX, maxX), newPan.y.coerceIn(-maxY, maxY))
+        zoom = newZoom
+        pan = if (newZoom <= MIN_ZOOM + 0.001f) Offset.Zero else newPan
+    }
+
     Box(modifier = modifier) {
         Canvas(
             modifier = Modifier
                 .matchParentSize()
                 .semantics {
                     contentDescription = "Karta över hålet med tee nederst och green överst. " +
-                        "Tryck på kartan för att mäta avstånd till en punkt."
+                        "Tryck på kartan för att mäta avstånd till en punkt. Nyp för att zooma, dubbeltryck för att zooma in eller ut."
                 }
                 .pointerInput(frame) {
-                    detectTapGestures { offset ->
-                        transformHolder[0]?.let { onMeasurePoint(frame.toLatLng(it.fromScreen(offset))) }
+                    detectTransformGestures { centroid, panChange, zoomChange, _ ->
+                        applyZoom(centroid, zoomChange, panChange, Size(size.width.toFloat(), size.height.toFloat()))
                     }
+                }
+                .pointerInput(frame) {
+                    detectTapGestures(
+                        onDoubleTap = { offset ->
+                            val viewSize = Size(size.width.toFloat(), size.height.toFloat())
+                            if (zoom > MIN_ZOOM + 0.01f) {
+                                zoom = MIN_ZOOM
+                                pan = Offset.Zero
+                            } else {
+                                applyZoom(offset, DOUBLE_TAP_ZOOM, Offset.Zero, viewSize)
+                            }
+                        },
+                        onTap = { offset ->
+                            transformHolder[0]?.let { onMeasurePoint(frame.toLatLng(it.fromScreen(offset))) }
+                        }
+                    )
                 }
         ) {
             val padding = floatArrayOf(
@@ -239,7 +292,7 @@ fun HoleMap(
                 contentPadding.calculateRightPadding(layoutDirection).toPx(),
                 contentPadding.calculateBottomPadding().toPx()
             )
-            val transform = ScreenTransform(frame, size, padding)
+            val transform = ScreenTransform(frame, size, padding, zoom, pan)
             transformHolder[0] = transform
             drawRect(palette.outside)
             frame.features.forEach { drawFeature(it, transform, palette) }
@@ -305,25 +358,51 @@ fun HoleMap(
                 drawCircle(palette.player, 6.5.dp.toPx(), o)
             }
         }
-        if (playerOutsideMap) {
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(10.dp),
-                shape = RoundedCornerShape(50),
-                color = palette.labelBackground,
-                contentColor = palette.labelText
-            ) {
-                Text(
-                    "Din position är utanför kartan",
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (playerOutsideMap) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = palette.labelBackground,
+                    contentColor = palette.labelText
+                ) {
+                    Text(
+                        "Din position är utanför kartan",
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+            if (zoom > MIN_ZOOM + 0.01f) {
+                Surface(
+                    onClick = {
+                        zoom = MIN_ZOOM
+                        pan = Offset.Zero
+                    },
+                    shape = RoundedCornerShape(50),
+                    color = palette.labelBackground,
+                    contentColor = palette.labelText
+                ) {
+                    Text(
+                        "Visa hela hålet",
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         }
     }
 }
+
+private const val MIN_ZOOM = 1f
+private const val MAX_ZOOM = 6f
+private const val DOUBLE_TAP_ZOOM = 2.5f
 
 private fun midpoint(a: Offset, b: Offset) = Offset((a.x + b.x) / 2, (a.y + b.y) / 2)
 
