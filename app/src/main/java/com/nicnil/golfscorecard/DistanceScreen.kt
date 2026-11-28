@@ -21,7 +21,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
@@ -30,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -110,9 +110,11 @@ fun DistanceScreen(
 
     Scaffold(
         topBar = {
-            CenterAlignedTopAppBar(
-                title = { HoleSelector(course, holeIndex, onHoleChange) },
-                navigationIcon = { BackButton(onBack) }
+            // Tillbaka till vänster, hålinfo i mitten och båda bläddringsknapparna tillsammans till höger.
+            TopAppBar(
+                title = { HoleTitle(course, holeIndex) },
+                navigationIcon = { BackButton(onBack) },
+                actions = { HoleNavigation(course, holeIndex, onHoleChange) }
             )
         }
     ) { paddingValues ->
@@ -245,28 +247,35 @@ fun DistanceScreen(
 }
 
 @Composable
-private fun HoleSelector(course: CourseSetup, holeIndex: Int, onHoleChange: (Int) -> Unit) {
+private fun HoleTitle(course: CourseSetup, holeIndex: Int) {
     val holeNumber = holeIndex + 1
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Column(
+        modifier = Modifier
+            .padding(start = 4.dp)
+            .clearAndSetSemantics {
+                heading()
+                contentDescription = "Hål $holeNumber, index ${course.holeStrokeIndex[holeIndex]}, " +
+                    "par ${course.parPerHole[holeIndex]}, slinga ${course.name}"
+            }
+    ) {
+        Text("Hål $holeNumber", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text(
+            text = "Index ${course.holeStrokeIndex[holeIndex]} · Par ${course.parPerHole[holeIndex]} · ${course.name}",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun HoleNavigation(course: CourseSetup, holeIndex: Int, onHoleChange: (Int) -> Unit) {
+    Row(
+        modifier = Modifier.padding(end = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
         FilledTonalIconButton(onClick = { onHoleChange(holeIndex - 1) }, enabled = holeIndex > 0) {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Föregående hål")
-        }
-        Column(
-            modifier = Modifier
-                .width(176.dp)
-                .clearAndSetSemantics {
-                    heading()
-                    contentDescription = "Hål $holeNumber, index ${course.holeStrokeIndex[holeIndex]}, " +
-                        "par ${course.parPerHole[holeIndex]}, slinga ${course.name}"
-                },
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text("Hål $holeNumber", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text(
-                text = "Index ${course.holeStrokeIndex[holeIndex]} · Par ${course.parPerHole[holeIndex]} · ${course.name}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
         FilledTonalIconButton(
             onClick = { onHoleChange(holeIndex + 1) },
