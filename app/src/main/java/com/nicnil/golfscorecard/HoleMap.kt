@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -46,7 +47,10 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-/** Kartfärger, avstämda för ljust och mörkt läge. */
+/**
+ * Kartfärger, avstämda för ljust och mörkt läge. Kanter på green, bunker och vatten har minst 3:1
+ * kontrast mot fairway och ruff (WCAG 1.4.11); spellinjen ritas med mörk kontur av samma skäl.
+ */
 private data class MapPalette(
     val outside: Color,
     val rough: Color,
@@ -72,12 +76,12 @@ private val LightMapPalette = MapPalette(
     rough = Color(0xFFA3C585),
     fairway = Color(0xFF80B964),
     green = Color(0xFF67B84E),
-    greenEdge = Color(0xFF4E9638),
+    greenEdge = Color(0xFF245717),
     tee = Color(0xFF8CC56F),
     bunker = Color(0xFFEFE3B8),
-    bunkerEdge = Color(0xFFCBB57A),
+    bunkerEdge = Color(0xFF5C4A14),
     water = Color(0xFF8BBCE8),
-    waterEdge = Color(0xFF5B92C8),
+    waterEdge = Color(0xFF1F4D7E),
     path = Color(0xFFD8CFBA),
     holeLine = Color(0xE6FFFFFF),
     marker = Color(0xFFFFFFFF),
@@ -97,7 +101,7 @@ private val DarkMapPalette = MapPalette(
     bunker = Color(0xFF8C805A),
     bunkerEdge = Color(0xFFB0A274),
     water = Color(0xFF2D5878),
-    waterEdge = Color(0xFF4C7DA6),
+    waterEdge = Color(0xFF9CC6EE),
     path = Color(0xFF5B5647),
     holeLine = Color(0xCCFFFFFF),
     marker = Color(0xFFFFFFFF),
@@ -304,6 +308,12 @@ fun HoleMap(
                     if (i == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y)
                 }
             }
+            // Mörk kontur under den streckade linjen ger kontrast mot ljust gräs.
+            drawPath(
+                linePath,
+                palette.markerEdge.copy(alpha = 0.6f),
+                style = Stroke(width = 4.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
             drawPath(
                 linePath,
                 palette.holeLine,
@@ -358,10 +368,15 @@ fun HoleMap(
                 drawCircle(palette.player, 6.5.dp.toPx(), o)
             }
         }
+        // Etiketterna uppe till vänster bryts före en eventuell panel till höger (contentPadding end).
         Column(
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(10.dp),
+                .padding(
+                    start = 10.dp,
+                    top = 10.dp,
+                    end = contentPadding.calculateRightPadding(LocalLayoutDirection.current)
+                ),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (playerOutsideMap) {
@@ -400,6 +415,10 @@ fun HoleMap(
     }
 }
 
+/** Textfärg direkt på kartan (t.ex. källhänvisning) med tillräcklig kontrast i ljust och mörkt läge. */
+@Composable
+fun mapOverlayTextColor(): Color = if (isSystemInDarkTheme()) Color(0xCCFFFFFF) else Color(0xB3000000)
+
 private const val MIN_ZOOM = 1f
 private const val MAX_ZOOM = 6f
 private const val DOUBLE_TAP_ZOOM = 2.5f
@@ -427,11 +446,11 @@ private fun DrawScope.drawFeature(feature: RotatedFeature, transform: ScreenTran
         }
         FeatureKind.BUNKER -> {
             drawPath(path, palette.bunker)
-            drawPath(path, palette.bunkerEdge, style = Stroke(1.dp.toPx()))
+            drawPath(path, palette.bunkerEdge, style = Stroke(1.5.dp.toPx()))
         }
         FeatureKind.WATER -> {
             drawPath(path, palette.water)
-            drawPath(path, palette.waterEdge, style = Stroke(1.dp.toPx()))
+            drawPath(path, palette.waterEdge, style = Stroke(1.5.dp.toPx()))
         }
         FeatureKind.PATH -> drawPath(
             path,

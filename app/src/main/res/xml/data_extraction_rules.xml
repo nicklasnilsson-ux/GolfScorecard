@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+: säkerhetskopiering till Google-kontot och överföring vid byte av telefon. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="file" path="scorecards.json" />
+        <include domain="sharedpref" path="player_defaults.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="file" path="scorecards.json" />
+        <include domain="sharedpref" path="player_defaults.xml" />
+    </device-transfer>
+</data-extraction-rules>

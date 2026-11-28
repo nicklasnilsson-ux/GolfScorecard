@@ -31,7 +31,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -115,9 +114,12 @@ fun DistanceScreen(
     Scaffold(
         topBar = {
             // Tillbaka till vänster, hålinfo i mitten och båda bläddringsknapparna tillsammans till höger.
-            TopAppBar(
-                title = { HoleTitle(course, holeIndex, tee) },
-                navigationIcon = { BackButton(onBack) },
+            val length = course.lengthFor(holeIndex, tee)
+            AppTopBar(
+                title = "Hål ${holeIndex + 1}",
+                subtitle = "Par ${course.parPerHole[holeIndex]} · Index ${course.holeStrokeIndex[holeIndex]}" +
+                    (length?.let { " · $it m från $tee" } ?: ""),
+                onBack = onBack,
                 actions = { HoleNavigation(course, holeIndex, onHoleChange) }
             )
         }
@@ -176,6 +178,14 @@ fun DistanceScreen(
                     ) {
                         MapChip("Fågelvägen ${direct.center} m")
                     }
+                    Text(
+                        text = "© OpenStreetMap",
+                        fontSize = 10.sp,
+                        color = mapOverlayTextColor(),
+                        modifier = Modifier
+                            .padding(end = 4.dp)
+                            .semantics { contentDescription = "Kartdata från OpenStreetMap-bidragsgivare" }
+                    )
                 }
             }
 
@@ -219,15 +229,6 @@ fun DistanceScreen(
                     MapChip("Tryck på kartan för att mäta", modifier = Modifier.weight(1f, fill = false))
                 }
             }
-            Text(
-                text = "© OpenStreetMap",
-                fontSize = 10.sp,
-                color = Color(0xB3000000),
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 12.dp, bottom = 2.dp)
-                    .semantics { contentDescription = "Kartdata från OpenStreetMap-bidragsgivare" }
-            )
 
             // Tillstånd och avstängd plats visas som ett kort över kartans nederdel.
             if (status == LocationStatus.NoPermission || status == LocationStatus.ApproximateOnly ||
@@ -250,31 +251,6 @@ fun DistanceScreen(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun HoleTitle(course: CourseSetup, holeIndex: Int, tee: String) {
-    val holeNumber = holeIndex + 1
-    val length = course.lengthFor(holeIndex, tee)
-    Column(
-        modifier = Modifier
-            .padding(start = 4.dp)
-            .clearAndSetSemantics {
-                heading()
-                contentDescription = "Hål $holeNumber, par ${course.parPerHole[holeIndex]}, " +
-                    "index ${course.holeStrokeIndex[holeIndex]}" +
-                    (length?.let { ", $it meter från tee $tee" } ?: "")
-            }
-    ) {
-        Text("Hål $holeNumber", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Text(
-            text = "Par ${course.parPerHole[holeIndex]} · Index ${course.holeStrokeIndex[holeIndex]}" +
-                (length?.let { " · $it m från $tee" } ?: ""),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1
-        )
     }
 }
 

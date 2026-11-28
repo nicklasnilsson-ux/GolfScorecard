@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 6–11: Auto Backup till Google-kontot. Endast scorekorten och eget namn/handicap. -->
+<full-backup-content>
+    <include domain="file" path="scorecards.json" />
+    <include domain="sharedpref" path="player_defaults.xml" />
+</full-backup-content>
