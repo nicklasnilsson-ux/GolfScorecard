@@ -4,16 +4,15 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -169,14 +168,19 @@ private class HoleFrame(holeLine: List<LatLng>, green: GreenGeo, features: List<
     }
 }
 
-/** Skärmtransform för en given ritstorlek: hålet centreras och skalas så att det får plats. */
-private class ScreenTransform(frame: HoleFrame, size: Size) {
+/**
+ * Skärmtransform för en given ritstorlek: hålet centreras och skalas så att det får plats
+ * inom ytan som blir kvar efter [padding] (t.ex. under en panel), medan kartan ritas över hela ytan.
+ */
+private class ScreenTransform(frame: HoleFrame, size: Size, padding: FloatArray) {
     private val b = frame.bounds
-    private val scale = min(size.width / (b.maxX - b.minX), size.height / (b.maxY - b.minY))
+    private val innerWidth = (size.width - padding[0] - padding[2]).coerceAtLeast(1f)
+    private val innerHeight = (size.height - padding[1] - padding[3]).coerceAtLeast(1f)
+    private val scale = min(innerWidth / (b.maxX - b.minX), innerHeight / (b.maxY - b.minY))
     private val centerX = (b.minX + b.maxX) / 2
     private val centerY = (b.minY + b.maxY) / 2
-    private val halfWidth = size.width / 2
-    private val halfHeight = size.height / 2
+    private val halfWidth = padding[0] + innerWidth / 2
+    private val halfHeight = padding[1] + innerHeight / 2
 
     /** Meter per pixel → pixlar per meter. */
     val pixelsPerMeter: Float get() = scale.toFloat()
@@ -199,7 +203,8 @@ fun HoleMap(
     playerToPointLabel: String?,
     pointToGreenLabel: String?,
     onMeasurePoint: (LatLng) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(0.dp)
 ) {
     val palette = if (isSystemInDarkTheme()) DarkMapPalette else LightMapPalette
     val frame = remember(holeLine, green, features) { HoleFrame(holeLine, green, features) }
@@ -209,7 +214,7 @@ fun HoleMap(
     val playerXY = player?.let { frame.toFrame(it.position) }
     val playerOutsideMap = playerXY != null && !frame.bounds.contains(playerXY)
 
-    Box(modifier = modifier.clip(MaterialTheme.shapes.large)) {
+    Box(modifier = modifier) {
         Canvas(
             modifier = Modifier
                 .matchParentSize()
@@ -223,7 +228,13 @@ fun HoleMap(
                     }
                 }
         ) {
-            val transform = ScreenTransform(frame, size)
+            val padding = floatArrayOf(
+                contentPadding.calculateLeftPadding(layoutDirection).toPx(),
+                contentPadding.calculateTopPadding().toPx(),
+                contentPadding.calculateRightPadding(layoutDirection).toPx(),
+                contentPadding.calculateBottomPadding().toPx()
+            )
+            val transform = ScreenTransform(frame, size, padding)
             transformHolder[0] = transform
             drawRect(palette.outside)
             frame.features.forEach { drawFeature(it, transform, palette) }
@@ -287,7 +298,7 @@ fun HoleMap(
         if (playerOutsideMap) {
             Surface(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
+                    .align(Alignment.TopStart)
                     .padding(10.dp),
                 shape = RoundedCornerShape(50),
                 color = palette.labelBackground,

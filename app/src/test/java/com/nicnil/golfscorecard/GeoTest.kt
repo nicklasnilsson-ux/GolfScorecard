@@ -82,6 +82,16 @@ class GeoTest {
     }
 
     @Test
+    fun distanceAlongHole_farFromHoleLineIsDirect() {
+        val farAway = m(-120.0, 60.0)
+        assertEquals(
+            distanceMeters(farAway, m(100.0, 200.0)),
+            distanceAlongHole(farAway, doglegLine, m(100.0, 200.0)),
+            0.01
+        )
+    }
+
+    @Test
     fun distanceAlongHole_straightHoleEqualsDirect() {
         val straight = listOf(m(0.0, 0.0), m(0.0, 300.0))
         val p = m(20.0, 100.0)

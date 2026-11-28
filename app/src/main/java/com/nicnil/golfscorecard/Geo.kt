@@ -18,6 +18,9 @@ data class HoleDistances(val alongHole: GreenDistances, val direct: GreenDistanc
 
 private const val EARTH_RADIUS_METERS = 6371008.8
 
+/** Längre från spellinjen än så här räknas avståndet fågelvägen. */
+const val MAX_DISTANCE_FROM_HOLE_LINE_METERS = 60.0
+
 /** Avstånd i meter mellan två punkter (haversine). */
 fun distanceMeters(a: LatLng, b: LatLng): Double {
     val lat1 = Math.toRadians(a.lat)
@@ -55,6 +58,7 @@ private fun distanceToSegment(p: Pair<Double, Double>, a: Pair<Double, Double>, 
  * Spelaren knyts till närmaste segment på spellinjen; avståndet går sedan via de brytpunkter
  * som ligger framför (t.ex. ett dogleg) och därifrån till målet. När inga brytpunkter är kvar
  * blir det fågelvägen. Spellinjens sista punkt (vid green) ersätts av [target].
+ * Står spelaren långt från spellinjen (t.ex. på ett annat hål) används fågelvägen.
  */
 fun distanceAlongHole(position: LatLng, holeLine: List<LatLng>, target: LatLng): Double {
     if (holeLine.size < 3) return distanceMeters(position, target)
@@ -70,6 +74,7 @@ fun distanceAlongHole(position: LatLng, holeLine: List<LatLng>, target: LatLng):
             closestSegment = i
         }
     }
+    if (closestDistance > MAX_DISTANCE_FROM_HOLE_LINE_METERS) return distanceMeters(position, target)
     var total = 0.0
     var from = position
     for (via in holeLine.subList(closestSegment + 1, holeLine.size - 1)) {

@@ -8,12 +8,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -23,11 +24,12 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -39,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -61,6 +64,9 @@ private const val OFF_COURSE_METERS = 1_500
 
 /** Fågelvägen visas när den skiljer sig minst så här mycket från avståndet längs hålet. */
 private const val SHOW_DIRECT_DIFFERENCE_METERS = 5
+
+private val PanelWidth = 96.dp
+private val ChipColor = Color(0xC71A1B21)
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
@@ -105,82 +111,16 @@ fun DistanceScreen(
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
-                title = {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Avstånd till green")
-                        Text(
-                            text = "Slinga ${course.name}",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                },
+                title = { HoleSelector(course, holeIndex, onHoleChange) },
                 navigationIcon = { BackButton(onBack) }
             )
         }
     ) { paddingValues ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
-                .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            HoleSelector(course, holeIndex, onHoleChange)
-
-            if (green == null) {
-                StatusText("Det finns ingen greenposition för det här hålet.")
-            } else {
-                DistanceCard(distances)
-            }
-
-            when (status) {
-                LocationStatus.NoPermission, LocationStatus.ApproximateOnly -> {
-                    StatusText(
-                        if (status == LocationStatus.NoPermission) {
-                            "Appen behöver din exakta plats för att mäta avståndet till green. " +
-                                "Platsen används bara medan den här vyn är öppen."
-                        } else {
-                            "Appen har bara tillgång till ungefärlig plats, vilket är för grovt för att mäta " +
-                                "avstånd. Tillåt exakt plats."
-                        }
-                    )
-                    Button(
-                        onClick = {
-                            permissionLauncher.launch(
-                                arrayOf(
-                                    Manifest.permission.ACCESS_FINE_LOCATION,
-                                    Manifest.permission.ACCESS_COARSE_LOCATION
-                                )
-                            )
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Tillåt platsåtkomst", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-                LocationStatus.Disabled -> {
-                    StatusText("Platstjänster är avstängda i telefonen. Slå på dem för att mäta avstånd.")
-                    Button(
-                        onClick = { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Öppna platsinställningar", fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-                LocationStatus.Searching -> StatusText("Söker GPS-position …")
-                is LocationStatus.Active -> {
-                    val accuracy = status.fix.accuracyMeters?.roundToInt()
-                    val offCourse = distances != null && distances.direct.center > OFF_COURSE_METERS
-                    StatusText(
-                        buildString {
-                            append(if (accuracy != null) "GPS-noggrannhet ±$accuracy m" else "GPS-position hittad")
-                            if (offCourse) append(" · Du verkar inte vara på banan just nu.")
-                        }
-                    )
-                }
-            }
-
             val features = mapFeatures
             if (green != null && holeLine != null && features != null) {
                 HoleMap(
@@ -192,28 +132,114 @@ fun DistanceScreen(
                     playerToPointLabel = playerToPoint?.let { "$it m" },
                     pointToGreenLabel = pointToGreen?.let { "$it m" },
                     onMeasurePoint = { measurePoint = it },
+                    modifier = Modifier.fillMaxSize(),
+                    // Hålet placeras bredvid panelen och ovanför etiketterna i nederkanten.
+                    contentPadding = PaddingValues(
+                        start = 12.dp,
+                        top = 12.dp,
+                        end = PanelWidth + 20.dp,
+                        bottom = 52.dp
+                    )
+                )
+            } else if (green == null || holeLine == null) {
+                Text(
+                    "Det finns ingen bandata för det här hålet.",
+                    fontSize = 18.sp,
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .heightIn(min = 200.dp)
+                        .align(Alignment.Center)
+                        .padding(24.dp),
+                    textAlign = TextAlign.Center
                 )
-                MeasureInfo(
-                    hasPoint = measurePoint != null,
-                    playerToPoint = playerToPoint,
-                    pointToGreen = pointToGreen,
-                    onClear = { measurePoint = null }
-                )
-            } else {
-                Box(modifier = Modifier.weight(1f))
             }
 
+            if (green != null) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 12.dp, end = 10.dp),
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    DistancePanel(distances?.alongHole)
+                    val along = distances?.alongHole
+                    val direct = distances?.direct
+                    if (along != null && direct != null &&
+                        along.center - direct.center >= SHOW_DIRECT_DIFFERENCE_METERS
+                    ) {
+                        MapChip("Fågelvägen ${direct.center} m")
+                    }
+                }
+            }
+
+            // Nederkant: GPS-läge till vänster, mätning till höger, källhänvisning.
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .padding(start = 10.dp, end = 10.dp, bottom = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                when (status) {
+                    LocationStatus.Searching -> MapChip("Söker GPS …")
+                    is LocationStatus.Active -> {
+                        val accuracy = status.fix.accuracyMeters?.roundToInt()
+                        val offCourse = distances != null && distances.direct.center > OFF_COURSE_METERS
+                        MapChip(
+                            when {
+                                offCourse -> "Inte på banan"
+                                accuracy != null -> "GPS ±$accuracy m"
+                                else -> "GPS"
+                            }
+                        )
+                    }
+                    else -> Unit
+                }
+                Box(modifier = Modifier.weight(1f))
+                if (measurePoint != null) {
+                    val spoken = listOfNotNull(
+                        playerToPoint?.let { "Till punkten $it meter" },
+                        pointToGreen?.let { "punkten till green $it meter" }
+                    ).joinToString(", ")
+                    MapChip(
+                        text = "Rensa mätning",
+                        onClick = { measurePoint = null },
+                        description = "$spoken. Rensa mätning."
+                    )
+                } else if (status is LocationStatus.Active) {
+                    MapChip("Tryck på kartan för att mäta")
+                }
+            }
             Text(
-                text = "Kartdata: © OpenStreetMap-bidragsgivare",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
+                text = "© OpenStreetMap",
+                fontSize = 10.sp,
+                color = Color(0xB3000000),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 12.dp, bottom = 2.dp)
+                    .semantics { contentDescription = "Kartdata från OpenStreetMap-bidragsgivare" }
             )
+
+            // Tillstånd och avstängd plats visas som ett kort över kartans nederdel.
+            if (status == LocationStatus.NoPermission || status == LocationStatus.ApproximateOnly ||
+                status == LocationStatus.Disabled
+            ) {
+                LocationPrompt(
+                    status = status,
+                    onRequestPermission = {
+                        permissionLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            )
+                        )
+                    },
+                    onOpenSettings = { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(12.dp)
+                )
+            }
         }
     }
 }
@@ -221,143 +247,139 @@ fun DistanceScreen(
 @Composable
 private fun HoleSelector(course: CourseSetup, holeIndex: Int, onHoleChange: (Int) -> Unit) {
     val holeNumber = holeIndex + 1
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        FilledTonalIconButton(
-            onClick = { onHoleChange(holeIndex - 1) },
-            enabled = holeIndex > 0,
-            modifier = Modifier.size(52.dp)
-        ) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        FilledTonalIconButton(onClick = { onHoleChange(holeIndex - 1) }, enabled = holeIndex > 0) {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Föregående hål")
         }
         Column(
             modifier = Modifier
-                .weight(1f)
+                .width(176.dp)
                 .clearAndSetSemantics {
                     heading()
                     contentDescription = "Hål $holeNumber, index ${course.holeStrokeIndex[holeIndex]}, " +
-                        "par ${course.parPerHole[holeIndex]}"
+                        "par ${course.parPerHole[holeIndex]}, slinga ${course.name}"
                 },
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            Text("Hål $holeNumber", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(
-                text = "Hål $holeNumber",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = "Index ${course.holeStrokeIndex[holeIndex]} - Par ${course.parPerHole[holeIndex]}",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
+                text = "Index ${course.holeStrokeIndex[holeIndex]} · Par ${course.parPerHole[holeIndex]} · ${course.name}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         FilledTonalIconButton(
             onClick = { onHoleChange(holeIndex + 1) },
-            enabled = holeIndex < course.holeCount - 1,
-            modifier = Modifier.size(52.dp)
+            enabled = holeIndex < course.holeCount - 1
         ) {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Nästa hål")
         }
     }
 }
 
-/** Fram, mitt och bak längs hålet; fågelvägen visas under när den skiljer sig. */
+/** Bak, mitt och fram staplade i samma ordning som på kartan (green överst). */
 @Composable
-private fun DistanceCard(distances: HoleDistances?) {
+private fun DistancePanel(distances: GreenDistances?) {
     fun meters(value: Int?) = value?.toString() ?: "–"
-    val along = distances?.alongHole
-    val direct = distances?.direct
-    val showDirect = along != null && direct != null &&
-        along.center - direct.center >= SHOW_DIRECT_DIFFERENCE_METERS
     val onHighlight = GolfTheme.accent.onHighlight
+    val divider = onHighlight.copy(alpha = 0.3f)
     Card(
         modifier = Modifier
-            .fillMaxWidth()
-            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-        colors = CardDefaults.cardColors(containerColor = GolfTheme.accent.highlight),
-        shape = MaterialTheme.shapes.large
+            .width(PanelWidth)
+            .clearAndSetSemantics {
+                liveRegion = LiveRegionMode.Polite
+                contentDescription = if (distances == null) {
+                    "Avstånd till green saknas"
+                } else {
+                    "Längs hålet: mitten ${distances.center} meter, framkant ${distances.front} meter, " +
+                        "bakkant ${distances.back} meter"
+                }
+            },
+        colors = CardDefaults.cardColors(containerColor = GolfTheme.accent.highlight.copy(alpha = 0.94f)),
+        shape = RoundedCornerShape(20.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                EdgeDistance("Fram", meters(along?.front), Modifier.weight(1f))
-                Column(
-                    modifier = Modifier.weight(1.4f),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text("Mitt", color = onHighlight, style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = "${meters(along?.center)} m",
-                        color = onHighlight,
-                        fontSize = 48.sp,
-                        lineHeight = 54.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                EdgeDistance("Bak", meters(along?.back), Modifier.weight(1f))
-            }
-            Text(
-                text = if (showDirect) "Längs hålet · fågelvägen ${direct!!.center} m" else "Längs hålet",
-                color = onHighlight.copy(alpha = 0.85f),
-                style = MaterialTheme.typography.bodyLarge
-            )
+            PanelValue("Bak", meters(distances?.back), 24.sp)
+            HorizontalDivider(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), color = divider)
+            PanelValue("Mitt", meters(distances?.center), 36.sp)
+            HorizontalDivider(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), color = divider)
+            PanelValue("Fram", meters(distances?.front), 24.sp)
+            Text("meter", color = onHighlight.copy(alpha = 0.8f), fontSize = 12.sp)
         }
     }
 }
 
 @Composable
-private fun EdgeDistance(label: String, value: String, modifier: Modifier = Modifier) {
+private fun PanelValue(label: String, value: String, size: androidx.compose.ui.unit.TextUnit) {
     val onHighlight = GolfTheme.accent.onHighlight
-    Column(modifier = modifier.padding(bottom = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(label, color = onHighlight, style = MaterialTheme.typography.titleMedium)
-        Text("$value m", color = onHighlight, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+    Text(label, color = onHighlight.copy(alpha = 0.85f), fontSize = 13.sp)
+    Text(value, color = onHighlight, fontSize = size, lineHeight = size, fontWeight = FontWeight.Bold, maxLines = 1)
+}
+
+@Composable
+private fun MapChip(text: String, onClick: (() -> Unit)? = null, description: String? = null) {
+    val modifier = if (description != null) Modifier.semantics { contentDescription = description } else Modifier
+    val content: @Composable () -> Unit = {
+        Text(
+            text,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
+    }
+    if (onClick != null) {
+        Surface(onClick = onClick, modifier = modifier, shape = RoundedCornerShape(50), color = ChipColor,
+            contentColor = Color.White, content = content)
+    } else {
+        Surface(modifier = modifier, shape = RoundedCornerShape(50), color = ChipColor,
+            contentColor = Color.White, content = content)
     }
 }
 
 @Composable
-private fun MeasureInfo(hasPoint: Boolean, playerToPoint: Int?, pointToGreen: Int?, onClear: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 40.dp)
-            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-        verticalAlignment = Alignment.CenterVertically
+private fun LocationPrompt(
+    status: LocationStatus,
+    onRequestPermission: () -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp)
     ) {
-        Text(
-            text = if (!hasPoint) {
-                "Tryck på kartan för att mäta till en punkt."
-            } else {
-                listOfNotNull(
-                    playerToPoint?.let { "Till punkten $it m" },
-                    pointToGreen?.let { "punkten → green $it m" }
-                ).joinToString(" · ")
-            },
-            fontSize = 17.sp,
-            fontWeight = if (hasPoint) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (hasPoint) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f)
-        )
-        if (hasPoint) {
-            TextButton(onClick = onClear) {
-                Text("Rensa", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                text = when (status) {
+                    LocationStatus.Disabled ->
+                        "Platstjänster är avstängda i telefonen. Slå på dem för att mäta avstånd."
+                    LocationStatus.ApproximateOnly ->
+                        "Appen har bara tillgång till ungefärlig plats, vilket är för grovt för att mäta avstånd. " +
+                            "Tillåt exakt plats."
+                    else ->
+                        "Appen behöver din exakta plats för att mäta avståndet till green. " +
+                            "Platsen används bara medan den här vyn är öppen."
+                },
+                fontSize = 17.sp,
+                lineHeight = 24.sp
+            )
+            Button(
+                onClick = if (status == LocationStatus.Disabled) onOpenSettings else onRequestPermission,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    if (status == LocationStatus.Disabled) "Öppna platsinställningar" else "Tillåt platsåtkomst",
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
     }
-}
-
-@Composable
-private fun StatusText(text: String) {
-    Text(
-        text = text,
-        fontSize = 17.sp,
-        lineHeight = 24.sp,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.fillMaxWidth()
-    )
 }
