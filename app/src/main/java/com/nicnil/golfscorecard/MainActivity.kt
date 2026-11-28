@@ -26,6 +26,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.LocationOn
@@ -112,6 +113,7 @@ private const val SCREEN_LIST = "list"
 private const val SCREEN_SETUP = "setup"
 private const val SCREEN_SCORE = "score"
 private const val SCREEN_DISTANCE = "distance"
+private const val SCREEN_SUMMARY = "summary"
 
 @Composable
 private fun GolfScorecardScreen() {
@@ -295,6 +297,20 @@ private fun GolfScorecardScreen() {
                 }
             )
         }
+        SCREEN_SUMMARY -> {
+            BackHandler { currentScreen = SCREEN_SCORE }
+            SummaryScreen(
+                title = activeScorecard?.name ?: "",
+                course = selectedCourse,
+                tee = selectedTee,
+                playerNames = players.mapIndexed { index, p -> p.displayName(index) },
+                handicapIndexes = players.map {
+                    parseHandicapIndex(it.handicapIndexText) ?: parseHandicapIndex(DEFAULT_HANDICAP_TEXT)!!
+                },
+                strokesByPlayer = players.map { strokesFor(it.id, selectedCourse.holeCount) },
+                onBack = { currentScreen = SCREEN_SCORE }
+            )
+        }
         SCREEN_DISTANCE -> {
             BackHandler { currentScreen = SCREEN_SCORE }
             DistanceScreen(
@@ -326,6 +342,7 @@ private fun GolfScorecardScreen() {
                     distanceHoleIndex = holeIndex
                     currentScreen = SCREEN_DISTANCE
                 },
+                onShowSummary = { currentScreen = SCREEN_SUMMARY },
                 onBack = { currentScreen = SCREEN_SETUP }
             )
         }
@@ -771,6 +788,7 @@ private fun ScoreScreen(
     strokesByPlayer: List<List<Int>>,
     onSetStrokes: (playerIndex: Int, holeIndex: Int, value: Int) -> Unit,
     onShowDistance: (holeIndex: Int) -> Unit,
+    onShowSummary: () -> Unit,
     onBack: () -> Unit
 ) {
     val results = playerNames.indices.map { index ->
@@ -803,7 +821,15 @@ private fun ScoreScreen(
                         )
                     }
                 },
-                navigationIcon = { BackButton(onBack) }
+                navigationIcon = { BackButton(onBack) },
+                actions = {
+                    FilledTonalIconButton(onClick = onShowSummary, modifier = Modifier.padding(end = 8.dp)) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.List,
+                            contentDescription = "Visa scorekort"
+                        )
+                    }
+                }
             )
         }
     ) { paddingValues ->
