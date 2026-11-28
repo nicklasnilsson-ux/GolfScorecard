@@ -3,6 +3,9 @@
 
 Hämtar via Overpass API allt inom banans gräns som behövs för avståndsmätning och hålkarta:
   - spellinjer (golf=hole) och greener → CourseGeo.kt (spellinjer + greenens fram/mitt/bak)
+  - tee-positioner per tee (61/57/53/48): OSM:s tee-rutor saknar tee-nummer, så varje tee placeras
+    i den ruta där avståndet längs spellinjen till greenens mitt bäst stämmer med scorekortets längd
+    (tools/hole_lengths.csv) → CourseGeo.kt
   - fairways, tees, bunkrar, greener, vatten, stigar och banans gräns → assets/course_map.txt
 
 Greenens fram- och bakkant räknas längs spelriktningen (sista segmentet av spellinjen genom
@@ -28,6 +31,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 KOTLIN_OUTPUT = ROOT / "app" / "src" / "main" / "java" / "com" / "nicnil" / "golfscorecard" / "CourseGeo.kt"
 MAP_OUTPUT = ROOT / "app" / "src" / "main" / "assets" / "course_map.txt"
+LENGTHS_INPUT = ROOT / "tools" / "hole_lengths.csv"
+TEES = ["61", "57", "53", "48"]
+# Varna om en tee inte kan placeras närmare scorekortets längd än så här.
+TEE_WARNING_METERS = 15.0
 
 COURSE_WAY_ID = 73898411  # leisure=golf_course "Malmö Burlöv Golfklubb"
 OVERPASS_URL = "https://overpass-api.de/api/interpreter"
@@ -210,7 +217,91 @@ def green_positions(lines, green_polygons) -> dict[int, dict]:
     return results
 
 
-def write_kotlin(lines, greens) -> None:
+def read_lengths() -> dict[int, dict[str, int]]:
+    rows = [line.strip() for line in LENGTHS_INPUT.read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.startswith("#")]
+    header = rows[0].split(",")
+    assert header[1:] == TEES, f"oväntade kolumner i {LENGTHS_INPUT.name}: {header}"
+    lengths = {}
+    for row in rows[1:]:
+        values = row.split(",")
+        lengths[int(values[0])] = {tee: int(v) for tee, v in zip(TEES, values[1:])}
+    missing = sorted(set(range(1, HOLE_COUNT + 1)) - set(lengths))
+    if missing:
+        raise SystemExit(f"saknar längder för hål {missing}")
+    return lengths
+
+
+def place_tees(lines, greens, tee_polygons, lengths) -> dict[int, dict[str, tuple[float, float]]]:
+    """Placerar varje tee i den OSM-tee-ruta där avståndet längs spellinjen matchar scorekortet."""
+    result = {}
+    for ref in range(1, HOLE_COUNT + 1):
+        proj = LocalProjection(*greens[ref]["center"])
+        pts = [proj.to_xy(*p) for p in lines[ref]]
+        green = (0.0, 0.0)
+        # Brytpunkter mellan tee och green; spellinjens sista punkt ersätts av greenens mitt.
+        vias = pts[1:-1]
+        rest = 0.0
+        for a, b in zip(vias, vias[1:] + [green]):
+            rest += math.hypot(b[0] - a[0], b[1] - a[1])
+        aim = vias[0] if vias else green
+
+        def along(p: tuple[float, float]) -> float:
+            return math.hypot(aim[0] - p[0], aim[1] - p[1]) + rest
+
+        start = pts[0]
+        ux, uy = aim[0] - start[0], aim[1] - start[1]
+        norm = math.hypot(ux, uy)
+        u = (ux / norm, uy / norm)
+
+        candidates = []
+        for polygon in tee_polygons:
+            poly = [proj.to_xy(*p) for p in polygon]
+            c = polygon_centroid(poly)
+            offset = (c[0] - start[0]) * u[0] + (c[1] - start[1]) * u[1]
+            lateral = abs((c[0] - start[0]) * u[1] - (c[1] - start[1]) * u[0])
+            # Tee-rutor bakom eller längs första segmentet (främre tees kan ligga långt fram), nära spellinjen.
+            if -150 < offset < norm - 30 and lateral < 45:
+                try:
+                    t_min, t_max = line_polygon_extent(poly, c, u)
+                except ValueError:
+                    t_min = t_max = 0.0
+                candidates.append((c, t_min, t_max))
+
+        placed = {}
+        for tee in TEES:
+            target = lengths[ref][tee]
+            best = None
+            for c, t_min, t_max in candidates:
+                # Längs rutans axel i spelriktningen minskar avståndet; sök punkten med rätt längd.
+                lo, hi = t_min, t_max
+                for _ in range(60):
+                    mid = (lo + hi) / 2
+                    p = (c[0] + mid * u[0], c[1] + mid * u[1])
+                    if along(p) > target:
+                        lo = mid
+                    else:
+                        hi = mid
+                tau = (lo + hi) / 2
+                p = (c[0] + tau * u[0], c[1] + tau * u[1])
+                error = abs(along(p) - target)
+                if best is None or error < best[0]:
+                    best = (error, p)
+            if best is None or best[0] > TEE_WARNING_METERS:
+                # Ingen tee-ruta i OSM passar (t.ex. bakre tee inte inritad): lägg teen på
+                # spellinjens förlängning bakåt, på scorekortets längd.
+                reason = "ingen tee-ruta" if best is None else f"närmaste ruta {best[0]:.0f} m fel"
+                print(f"obs: hål {ref} tee {tee}: {reason}, placerad på spellinjen")
+                d = target - rest
+                best = (0.0, (aim[0] - u[0] * d, aim[1] - u[1] * d))
+            placed[tee] = proj.to_latlon(*best[1])
+        result[ref] = placed
+        errors = ", ".join(f"{t}:{abs(along(proj.to_xy(*placed[t])) - lengths[ref][t]):.0f}" for t in TEES)
+        print(f"hål {ref:2}: {len(candidates)} tee-rutor, avvikelse (m) {errors}")
+    return result
+
+
+def write_kotlin(lines, greens, tees, lengths) -> None:
     def latlng(p: tuple[float, float]) -> str:
         return f"LatLng({p[0]:.7f}, {p[1]:.7f})"
 
@@ -237,13 +328,33 @@ def write_kotlin(lines, greens) -> None:
     out += [
         "    )",
         "",
-        "    /** Spellinje från tee via eventuella brytpunkter till green. */",
+        "    /** Spellinje från bakre tee via eventuella brytpunkter till green. */",
         "    val holeLines: Map<Int, List<LatLng>> = mapOf(",
     ]
     for ref in range(1, HOLE_COUNT + 1):
         comma = "," if ref < HOLE_COUNT else ""
         points = ", ".join(latlng(p) for p in lines[ref])
         out.append(f"        {ref} to listOf({points}){comma}")
+    out += [
+        "    )",
+        "",
+        "    /** Tee-position per hål och tee, placerad i OSM:s tee-rutor efter scorekortets längd. */",
+        "    val tees: Map<Int, Map<String, LatLng>> = mapOf(",
+    ]
+    for ref in range(1, HOLE_COUNT + 1):
+        comma = "," if ref < HOLE_COUNT else ""
+        entries = ", ".join(f'"{t}" to {latlng(tees[ref][t])}' for t in TEES)
+        out.append(f"        {ref} to mapOf({entries}){comma}")
+    out += [
+        "    )",
+        "",
+        "    /** Hållängd i meter per hål och tee enligt scorekortet (tools/hole_lengths.csv). */",
+        "    val teeLengths: Map<Int, Map<String, Int>> = mapOf(",
+    ]
+    for ref in range(1, HOLE_COUNT + 1):
+        comma = "," if ref < HOLE_COUNT else ""
+        entries = ", ".join(f'"{t}" to {lengths[ref][t]}' for t in TEES)
+        out.append(f"        {ref} to mapOf({entries}){comma}")
     out += ["    )", "}", ""]
     KOTLIN_OUTPUT.write_text("\n".join(out), encoding="utf-8")
     print(f"skrev {KOTLIN_OUTPUT.relative_to(ROOT)}")
@@ -305,7 +416,10 @@ def main() -> None:
     lines = main_hole_lines(elements)
     green_polygons = [geometry(e) for e in elements if e["tags"].get("golf") == "green" and e["type"] == "way"]
     greens = green_positions(lines, green_polygons)
-    write_kotlin(lines, greens)
+    lengths = read_lengths()
+    tee_polygons = [geometry(e) for e in elements if e["tags"].get("golf") == "tee" and e["type"] == "way"]
+    tees = place_tees(lines, greens, tee_polygons, lengths)
+    write_kotlin(lines, greens, tees, lengths)
     write_map(elements)
 
 

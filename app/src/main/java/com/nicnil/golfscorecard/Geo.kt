@@ -111,3 +111,18 @@ fun CourseSetup.greenFor(holeIndex: Int): GreenGeo? =
 /** Spellinjen för ett hål på en slinga (holeIndex 0-baserat), eller null om bandata saknas. */
 fun CourseSetup.holeLineFor(holeIndex: Int): List<LatLng>? =
     physicalHoleNumbers.getOrNull(holeIndex)?.let { CourseGeo.holeLines[it] }
+
+/** Spellinjen från vald tee: linjens första punkt ersätts av teens position. */
+fun CourseSetup.holeLineFor(holeIndex: Int, tee: String): List<LatLng>? {
+    val line = holeLineFor(holeIndex) ?: return null
+    val teePosition = teesFor(holeIndex)[tee] ?: return line
+    return listOf(teePosition) + line.drop(1)
+}
+
+/** Alla tee-positioner för ett hål, t.ex. "57" → position. */
+fun CourseSetup.teesFor(holeIndex: Int): Map<String, LatLng> =
+    physicalHoleNumbers.getOrNull(holeIndex)?.let { CourseGeo.tees[it] }.orEmpty()
+
+/** Hållängd i meter från en tee enligt scorekortet. */
+fun CourseSetup.lengthFor(holeIndex: Int, tee: String): Int? =
+    physicalHoleNumbers.getOrNull(holeIndex)?.let { CourseGeo.teeLengths[it]?.get(tee) }

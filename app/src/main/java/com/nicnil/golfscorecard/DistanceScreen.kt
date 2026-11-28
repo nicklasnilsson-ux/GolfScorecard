@@ -72,6 +72,7 @@ private val ChipColor = Color(0xC71A1B21)
 @OptIn(ExperimentalMaterial3Api::class)
 fun DistanceScreen(
     course: CourseSetup,
+    tee: String,
     holeIndex: Int,
     onHoleChange: (Int) -> Unit,
     onBack: () -> Unit
@@ -94,7 +95,7 @@ fun DistanceScreen(
     }
 
     val green = course.greenFor(holeIndex)
-    val holeLine = course.holeLineFor(holeIndex)
+    val holeLine = course.holeLineFor(holeIndex, tee)
     val fix = (status as? LocationStatus.Active)?.fix
     val distances = if (fix != null && green != null) holeDistances(fix.position, green, holeLine) else null
 
@@ -112,7 +113,7 @@ fun DistanceScreen(
         topBar = {
             // Tillbaka till vänster, hålinfo i mitten och båda bläddringsknapparna tillsammans till höger.
             TopAppBar(
-                title = { HoleTitle(course, holeIndex) },
+                title = { HoleTitle(course, holeIndex, tee) },
                 navigationIcon = { BackButton(onBack) },
                 actions = { HoleNavigation(course, holeIndex, onHoleChange) }
             )
@@ -129,6 +130,8 @@ fun DistanceScreen(
                     features = features,
                     holeLine = holeLine,
                     green = green,
+                    tees = course.teesFor(holeIndex),
+                    selectedTee = tee,
                     player = fix,
                     measurePoint = measurePoint,
                     playerToPointLabel = playerToPoint?.let { "$it m" },
@@ -247,20 +250,23 @@ fun DistanceScreen(
 }
 
 @Composable
-private fun HoleTitle(course: CourseSetup, holeIndex: Int) {
+private fun HoleTitle(course: CourseSetup, holeIndex: Int, tee: String) {
     val holeNumber = holeIndex + 1
+    val length = course.lengthFor(holeIndex, tee)
     Column(
         modifier = Modifier
             .padding(start = 4.dp)
             .clearAndSetSemantics {
                 heading()
-                contentDescription = "Hål $holeNumber, index ${course.holeStrokeIndex[holeIndex]}, " +
-                    "par ${course.parPerHole[holeIndex]}, slinga ${course.name}"
+                contentDescription = "Hål $holeNumber, par ${course.parPerHole[holeIndex]}, " +
+                    "index ${course.holeStrokeIndex[holeIndex]}" +
+                    (length?.let { ", $it meter från tee $tee" } ?: "")
             }
     ) {
         Text("Hål $holeNumber", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Text(
-            text = "Index ${course.holeStrokeIndex[holeIndex]} · Par ${course.parPerHole[holeIndex]} · ${course.name}",
+            text = "Par ${course.parPerHole[holeIndex]} · Index ${course.holeStrokeIndex[holeIndex]}" +
+                (length?.let { " · $it m från $tee" } ?: ""),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1

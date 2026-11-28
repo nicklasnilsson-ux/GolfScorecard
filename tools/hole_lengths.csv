@@ -1,0 +1,32 @@
+# Hållängder i meter per fysiskt hål och tee, Malmö Burlöv GK.
+# Hål 1–9 och 19–27: klubbens banguide (Caddee, https://www.malmoburlovgk.com/spela/banan-banguide-slopetabell-mm/banguide-alla-27-haal/).
+# Hål 10–18: GolfPass scorekort i yards, omräknat till meter och avrundat till 5 m
+#   (samma omräkning ger exakt klubbens värden för de 72 hål/tee-kombinationer som finns i båda källorna).
+hole,61,57,53,48
+1,355,340,320,300
+2,445,440,395,395
+3,380,350,340,290
+4,180,145,145,115
+5,325,315,290,245
+6,165,145,135,120
+7,340,340,305,295
+8,340,320,310,295
+9,355,345,330,295
+10,410,345,345,325
+11,285,280,280,270
+12,395,380,280,280
+13,135,125,125,115
+14,520,500,430,420
+15,375,345,345,315
+16,310,300,290,230
+17,180,165,150,130
+18,465,460,390,380
+19,380,360,350,290
+20,310,290,280,250
+21,190,155,150,120
+22,340,320,310,260
+23,320,295,285,235
+24,530,495,485,410
+25,570,490,490,440
+26,160,130,120,100
+27,380,320,310,270

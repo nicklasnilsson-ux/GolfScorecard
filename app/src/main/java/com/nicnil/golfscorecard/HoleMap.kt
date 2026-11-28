@@ -198,6 +198,8 @@ fun HoleMap(
     features: List<MapFeature>,
     holeLine: List<LatLng>,
     green: GreenGeo,
+    tees: Map<String, LatLng>,
+    selectedTee: String,
     player: LocationFix?,
     measurePoint: LatLng?,
     playerToPointLabel: String?,
@@ -211,6 +213,9 @@ fun HoleMap(
     val transformHolder = remember(frame) { arrayOfNulls<ScreenTransform>(1) }
     val textMeasurer = rememberTextMeasurer()
     val labelStyle = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, color = palette.labelText)
+    val teeStyle = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold, color = palette.labelText)
+    val selectedTeeStyle = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = palette.markerEdge)
+    val teePoints = remember(frame, tees) { tees.mapValues { frame.toFrame(it.value) } }
     val playerXY = player?.let { frame.toFrame(it.position) }
     val playerOutsideMap = playerXY != null && !frame.bounds.contains(playerXY)
 
@@ -255,7 +260,12 @@ fun HoleMap(
                     cap = StrokeCap.Round
                 )
             )
-            drawCircle(palette.marker, 4.dp.toPx(), transform.toScreen(frame.holeLinePoints.first()))
+            // Tee-markeringar: övriga tees små och dova, vald tee tydlig (ritas sist).
+            teePoints.filterKeys { it != selectedTee }.forEach { (name, p) ->
+                drawTeeMarker(textMeasurer, name, teeStyle, transform.toScreen(p), palette.labelBackground)
+            }
+            val selectedTeePoint = teePoints[selectedTee] ?: frame.holeLinePoints.first()
+            drawTeeMarker(textMeasurer, selectedTee, selectedTeeStyle, transform.toScreen(selectedTeePoint), palette.marker)
 
             // Greenens fram, mitt och bak.
             listOf(frame.front, frame.back).forEach {
@@ -350,6 +360,23 @@ private fun DrawScope.drawFeature(feature: RotatedFeature, transform: ScreenTran
             style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
     }
+}
+
+private fun DrawScope.drawTeeMarker(
+    textMeasurer: androidx.compose.ui.text.TextMeasurer,
+    text: String,
+    style: TextStyle,
+    at: Offset,
+    background: Color
+) {
+    val layout = textMeasurer.measure(text, style)
+    val padX = 5.dp.toPx()
+    val padY = 2.dp.toPx()
+    val w = layout.size.width + 2 * padX
+    val h = layout.size.height + 2 * padY
+    val topLeft = Offset(at.x - w / 2, at.y - h / 2)
+    drawRoundRect(background, topLeft, Size(w, h), CornerRadius(h / 2, h / 2))
+    drawText(layout, topLeft = Offset(topLeft.x + padX, topLeft.y + padY))
 }
 
 private fun DrawScope.drawLabel(

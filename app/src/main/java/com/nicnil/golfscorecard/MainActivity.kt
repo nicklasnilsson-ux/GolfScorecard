@@ -299,6 +299,7 @@ private fun GolfScorecardScreen() {
             BackHandler { currentScreen = SCREEN_SCORE }
             DistanceScreen(
                 course = selectedCourse,
+                tee = selectedTee,
                 holeIndex = distanceHoleIndex.coerceIn(0, selectedCourse.holeCount - 1),
                 onHoleChange = { distanceHoleIndex = it.coerceIn(0, selectedCourse.holeCount - 1) },
                 onBack = { currentScreen = SCREEN_SCORE }

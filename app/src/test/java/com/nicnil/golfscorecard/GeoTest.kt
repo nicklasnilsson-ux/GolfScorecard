@@ -117,6 +117,32 @@ class GeoTest {
     }
 
     @Test
+    fun teesArePlacedAtScorecardLengths() {
+        val course = COURSES.first { it.id == "18_1_18" }
+        val courses = listOf(course, courseById("18_19_09")!!)
+        assertEquals(27, CourseGeo.tees.size)
+        courses.forEach { c ->
+            repeat(c.holeCount) { hole ->
+                val green = c.greenFor(hole)!!
+                TEE_OPTIONS.forEach { tee ->
+                    val length = c.lengthFor(hole, tee)!!
+                    val line = c.holeLineFor(hole, tee)!!
+                    val measured = distanceAlongHole(line.first(), line, green.center)
+                    assertEquals("${c.id} hål ${hole + 1} tee $tee", length.toDouble(), measured, 16.0)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun longerTeesAreFartherFromTheGreen() {
+        CourseGeo.teeLengths.forEach { (hole, lengths) ->
+            val ordered = TEE_OPTIONS.map { lengths.getValue(it) }
+            assertEquals("hål $hole", ordered.sortedDescending(), ordered)
+        }
+    }
+
+    @Test
     fun physicalHolesFollowCourseNames() {
         assertEquals((19..27).toList() + (1..9).toList(), courseById("18_19_09")!!.physicalHoleNumbers)
         assertEquals((10..18).toList(), courseById("9_10_18")!!.physicalHoleNumbers)
