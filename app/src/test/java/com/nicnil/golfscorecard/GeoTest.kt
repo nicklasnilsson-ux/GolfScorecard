@@ -50,6 +50,62 @@ class GeoTest {
         }
     }
 
+    /** L-format hål i meter: tee (0,0) → brytpunkt (0,200) → green (100,200). */
+    private val origin = LocalProjection(LatLng(55.6, 13.07))
+    private fun m(x: Double, y: Double) = origin.toLatLng(x, y)
+    private val doglegLine = listOf(m(0.0, 0.0), m(0.0, 200.0), m(100.0, 200.0))
+
+    @Test
+    fun distanceAlongHole_followsDoglegFromTee() {
+        assertEquals(300.0, distanceAlongHole(m(0.0, 0.0), doglegLine, m(100.0, 200.0)), 0.5)
+        assertEquals(150.0, distanceAlongHole(m(0.0, 150.0), doglegLine, m(100.0, 200.0)), 0.5)
+    }
+
+    @Test
+    fun distanceAlongHole_isDirectAfterTheBend() {
+        assertEquals(50.0, distanceAlongHole(m(50.0, 200.0), doglegLine, m(100.0, 200.0)), 0.5)
+        // I ruffen bredvid andra segmentet: rakt mot green.
+        val fromRough = m(40.0, 230.0)
+        assertEquals(
+            distanceMeters(fromRough, m(100.0, 200.0)),
+            distanceAlongHole(fromRough, doglegLine, m(100.0, 200.0)),
+            0.01
+        )
+    }
+
+    @Test
+    fun distanceAlongHole_isNeverShorterThanDirect() {
+        val target = m(100.0, 200.0)
+        listOf(m(-30.0, 20.0), m(10.0, 120.0), m(-20.0, 190.0), m(60.0, 180.0)).forEach { p ->
+            assertTrue(distanceAlongHole(p, doglegLine, target) >= distanceMeters(p, target) - 0.01)
+        }
+    }
+
+    @Test
+    fun distanceAlongHole_straightHoleEqualsDirect() {
+        val straight = listOf(m(0.0, 0.0), m(0.0, 300.0))
+        val p = m(20.0, 100.0)
+        assertEquals(distanceMeters(p, m(0.0, 300.0)), distanceAlongHole(p, straight, m(0.0, 300.0)), 0.01)
+    }
+
+    @Test
+    fun localProjection_roundTrips() {
+        val p = LatLng(55.6151, 13.0712)
+        val (x, y) = origin.toXY(p)
+        val back = origin.toLatLng(x, y)
+        assertEquals(p.lat, back.lat, 1e-9)
+        assertEquals(p.lon, back.lon, 1e-9)
+    }
+
+    @Test
+    fun everyHoleHasAHoleLineEndingAtItsGreen() {
+        assertEquals(27, CourseGeo.holeLines.size)
+        CourseGeo.holeLines.forEach { (hole, line) ->
+            assertTrue("hål $hole", line.size >= 2)
+            assertTrue("hål $hole", distanceMeters(line.last(), CourseGeo.greens.getValue(hole).center) < 15)
+        }
+    }
+
     @Test
     fun physicalHolesFollowCourseNames() {
         assertEquals((19..27).toList() + (1..9).toList(), courseById("18_19_09")!!.physicalHoleNumbers)

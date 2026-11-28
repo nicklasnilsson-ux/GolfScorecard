@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""Genererar greenpositioner (fram/mitt/bak) för Malmö Burlöv GK från OpenStreetMap.
+"""Genererar bandata för Malmö Burlöv GK från OpenStreetMap.
 
-Hämtar hålens spellinjer (golf=hole) och greener (golf=green) inom banan via Overpass API,
-matchar varje hål med greenen där spellinjen slutar och räknar ut greenens fram- och bakkant
-längs spelriktningen (sista segmentet av spellinjen genom greenens mittpunkt).
+Hämtar via Overpass API allt inom banans gräns som behövs för avståndsmätning och hålkarta:
+  - spellinjer (golf=hole) och greener → CourseGeo.kt (spellinjer + greenens fram/mitt/bak)
+  - fairways, tees, bunkrar, greener, vatten, stigar och banans gräns → assets/course_map.txt
 
-Endast geometrin används; par och index kommer från appens egen bandata (OSM har fel på några hål).
+Greenens fram- och bakkant räknas längs spelriktningen (sista segmentet av spellinjen genom
+greenens mittpunkt). Endast geometrin används; par och index kommer från appens egen bandata
+(OSM har fel på några hål).
 
 Kör från projektroten:
-  python3 tools/generate_course_geo.py                 # hämtar från Overpass
-  python3 tools/generate_course_geo.py --input fil.json  # använder sparat Overpass-svar
+  python3 tools/generate_course_geo.py                    # hämtar från Overpass
+  python3 tools/generate_course_geo.py --save svar.json   # hämtar och sparar Overpass-svaret
+  python3 tools/generate_course_geo.py --input svar.json  # använder sparat Overpass-svar
 
 Data © OpenStreetMap contributors, licens ODbL (https://www.openstreetmap.org/copyright).
 """
@@ -23,23 +26,34 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-OUTPUT = ROOT / "app" / "src" / "main" / "java" / "com" / "nicnil" / "golfscorecard" / "CourseGeo.kt"
+KOTLIN_OUTPUT = ROOT / "app" / "src" / "main" / "java" / "com" / "nicnil" / "golfscorecard" / "CourseGeo.kt"
+MAP_OUTPUT = ROOT / "app" / "src" / "main" / "assets" / "course_map.txt"
 
 COURSE_WAY_ID = 73898411  # leisure=golf_course "Malmö Burlöv Golfklubb"
 OVERPASS_URL = "https://overpass-api.de/api/interpreter"
-QUERY = f"""[out:json][timeout:90];
+QUERY = f"""[out:json][timeout:120];
 way({COURSE_WAY_ID})->.c; .c map_to_area->.a;
-(way["golf"="hole"](area.a); way["golf"="green"](area.a););
-out tags geom;"""
+(
+  way["golf"](area.a);
+  relation["golf"](area.a);
+  way["natural"="water"](area.a);
+  relation["natural"="water"](area.a);
+  way["highway"~"^(track|path|footway)$"](area.a);
+  way({COURSE_WAY_ID});
+);
+out geom;"""
 
 EARTH_RADIUS = 6371008.8
 HOLE_COUNT = 27
+
+# Ritordning i kartan: först ytor längst ner, sist linjer.
+MAP_KINDS = ["boundary", "water", "fairway", "tee", "bunker", "green", "path"]
 
 
 def fetch() -> dict:
     data = urllib.parse.urlencode({"data": QUERY}).encode()
     request = urllib.request.Request(OVERPASS_URL, data=data, headers={"User-Agent": "golf-scorecard-course-geo/1.0"})
-    with urllib.request.urlopen(request, timeout=120) as response:
+    with urllib.request.urlopen(request, timeout=180) as response:
         return json.load(response)
 
 
@@ -98,37 +112,78 @@ def line_polygon_extent(points, origin, direction) -> tuple[float, float]:
     return min(ts), max(ts)
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--input", type=Path, help="sparat Overpass-svar (JSON) i stället för att hämta")
-    args = parser.parse_args()
-    data = json.loads(args.input.read_text()) if args.input else fetch()
+def join_rings(parts: list[list[tuple[float, float]]]) -> list[list[tuple[float, float]]]:
+    """Fogar ihop öppna linjedelar (t.ex. multipolygonens yttre vägar) till slutna ringar."""
+    rings = [p for p in parts if p[0] == p[-1]]
+    open_parts = [list(p) for p in parts if p[0] != p[-1]]
+    while open_parts:
+        ring = open_parts.pop(0)
+        progress = True
+        while ring[0] != ring[-1] and progress:
+            progress = False
+            for i, part in enumerate(open_parts):
+                if part[0] == ring[-1]:
+                    ring += part[1:]
+                elif part[-1] == ring[-1]:
+                    ring += list(reversed(part))[1:]
+                elif part[-1] == ring[0]:
+                    ring = part[:-1] + ring
+                elif part[0] == ring[0]:
+                    ring = list(reversed(part))[:-1] + ring
+                else:
+                    continue
+                open_parts.pop(i)
+                progress = True
+                break
+        if ring[0] == ring[-1]:
+            rings.append(ring)
+        else:
+            print(f"varning: kunde inte sluta en ring med {len(ring)} punkter, hoppar över den")
+    return rings
 
-    elements = data["elements"]
-    holes = [e for e in elements if e["tags"].get("golf") == "hole"]
-    greens = [e for e in elements if e["tags"].get("golf") == "green"]
 
+def geometry(element: dict) -> list[tuple[float, float]]:
+    return [(p["lat"], p["lon"]) for p in element["geometry"]]
+
+
+def map_kind(element: dict) -> str | None:
+    tags = element["tags"]
+    if element["type"] == "way" and element["id"] == COURSE_WAY_ID:
+        return "boundary"
+    golf = tags.get("golf")
+    if golf in ("fairway", "tee", "bunker", "green"):
+        return golf
+    if golf in ("water_hazard", "lateral_water_hazard", "out_of_bounds") or tags.get("natural") == "water":
+        return "water"
+    if golf == "cartpath" or tags.get("highway") in ("track", "path", "footway"):
+        return "path"
+    return None
+
+
+def main_hole_lines(elements: list[dict]) -> dict[int, list[tuple[float, float]]]:
     # Korthålsbanan (sex par 3-hål numrerade 1–6 utan hcp) ligger inom samma område; hoppa över den.
-    main_holes: dict[int, dict] = {}
-    for hole in holes:
-        tags = hole["tags"]
+    lines: dict[int, list[tuple[float, float]]] = {}
+    for element in elements:
+        tags = element["tags"]
+        if tags.get("golf") != "hole":
+            continue
         ref = int(tags["ref"])
         is_short_course = tags.get("par") == "3" and "handicap" not in tags and ref <= 6
         if not is_short_course and 1 <= ref <= HOLE_COUNT:
-            if ref in main_holes:
+            if ref in lines:
                 raise SystemExit(f"hål {ref} förekommer flera gånger")
-            main_holes[ref] = hole
-    missing = sorted(set(range(1, HOLE_COUNT + 1)) - set(main_holes))
+            lines[ref] = geometry(element)
+    missing = sorted(set(range(1, HOLE_COUNT + 1)) - set(lines))
     if missing:
         raise SystemExit(f"saknar spellinjer för hål {missing}")
+    return lines
 
-    green_polygons = [[(p["lat"], p["lon"]) for p in g["geometry"]] for g in greens]
 
+def green_positions(lines, green_polygons) -> dict[int, dict]:
     results = {}
     for ref in range(1, HOLE_COUNT + 1):
-        line = [(p["lat"], p["lon"]) for p in main_holes[ref]["geometry"]]
-        end = line[-1]
-        proj = LocalProjection(*end)
+        line = lines[ref]
+        proj = LocalProjection(*line[-1])
         # Greenen vars mittpunkt ligger närmast spellinjens slut.
         best = None
         for polygon in green_polygons:
@@ -146,41 +201,112 @@ def main() -> None:
         length = math.hypot(dx, dy)
         direction = (dx / length, dy / length)
         t_front, t_back = line_polygon_extent(pts, center, direction)
-        front = (center[0] + t_front * direction[0], center[1] + t_front * direction[1])
-        back = (center[0] + t_back * direction[0], center[1] + t_back * direction[1])
         results[ref] = {
-            "front": proj.to_latlon(*front),
+            "front": proj.to_latlon(center[0] + t_front * direction[0], center[1] + t_front * direction[1]),
             "center": proj.to_latlon(*center),
-            "back": proj.to_latlon(*back),
-            "depth": t_back - t_front,
+            "back": proj.to_latlon(center[0] + t_back * direction[0], center[1] + t_back * direction[1]),
         }
-        print(f"hål {ref:2}: greendjup {t_back - t_front:4.1f} m")
+        print(f"hål {ref:2}: greendjup {t_back - t_front:4.1f} m, spellinje {len(line)} punkter")
+    return results
 
+
+def write_kotlin(lines, greens) -> None:
     def latlng(p: tuple[float, float]) -> str:
         return f"LatLng({p[0]:.7f}, {p[1]:.7f})"
 
-    lines = [
+    out = [
         "package com.nicnil.golfscorecard",
         "",
         "/**",
-        " * Greenpositioner för Malmö Burlöv GK:s 27 hål (fysiska hålnummer 1–27).",
+        " * Spellinjer och greenpositioner för Malmö Burlöv GK:s 27 hål (fysiska hålnummer 1–27).",
         " * Genererad av tools/generate_course_geo.py — ändra inte för hand.",
         " *",
         " * Data © OpenStreetMap contributors, ODbL (https://www.openstreetmap.org/copyright).",
         " */",
         "object CourseGeo {",
+        "    /** Greenens fram-, mitt- och bakkant längs spelriktningen. */",
         "    val greens: Map<Int, GreenGeo> = mapOf(",
     ]
     for ref in range(1, HOLE_COUNT + 1):
-        r = results[ref]
+        r = greens[ref]
         comma = "," if ref < HOLE_COUNT else ""
-        lines.append(
+        out.append(
             f"        {ref} to GreenGeo(front = {latlng(r['front'])}, center = {latlng(r['center'])}, "
             f"back = {latlng(r['back'])}){comma}"
         )
-    lines += ["    )", "}", ""]
-    OUTPUT.write_text("\n".join(lines), encoding="utf-8")
-    print(f"skrev {OUTPUT.relative_to(ROOT)}")
+    out += [
+        "    )",
+        "",
+        "    /** Spellinje från tee via eventuella brytpunkter till green. */",
+        "    val holeLines: Map<Int, List<LatLng>> = mapOf(",
+    ]
+    for ref in range(1, HOLE_COUNT + 1):
+        comma = "," if ref < HOLE_COUNT else ""
+        points = ", ".join(latlng(p) for p in lines[ref])
+        out.append(f"        {ref} to listOf({points}){comma}")
+    out += ["    )", "}", ""]
+    KOTLIN_OUTPUT.write_text("\n".join(out), encoding="utf-8")
+    print(f"skrev {KOTLIN_OUTPUT.relative_to(ROOT)}")
+
+
+def write_map(elements: list[dict]) -> None:
+    # Varje objekt är en lista av ringar; första ringen(arna) yttre, resten urklipp (ritas med even-odd).
+    features: dict[str, list[list[list[tuple[float, float]]]]] = {kind: [] for kind in MAP_KINDS}
+    seen_ways: set[int] = set()
+    for element in elements:
+        kind = map_kind(element)
+        if kind is None:
+            continue
+        if element["type"] == "way":
+            if element["id"] in seen_ways:
+                continue
+            seen_ways.add(element["id"])
+            features[kind].append([geometry(element)])
+        elif element["type"] == "relation":
+            # Multipolygon: yttre och inre delar fogas ihop till ringar.
+            outer, inner = [], []
+            for member in element.get("members", []):
+                if member.get("type") != "way" or "geometry" not in member:
+                    continue
+                seen_ways.add(member["ref"])
+                pts = [(p["lat"], p["lon"]) for p in member["geometry"]]
+                (inner if member.get("role") == "inner" else outer).append(pts)
+            rings = join_rings(outer) + join_rings(inner)
+            if rings:
+                features[kind].append(rings)
+
+    out = [
+        "# Kartdata för Malmö Burlöv GK. Genererad av tools/generate_course_geo.py — ändra inte för hand.",
+        "# Data © OpenStreetMap contributors, ODbL (https://www.openstreetmap.org/copyright).",
+        "# Format: <typ> lat,lon lat,lon ... [| lat,lon ...]  (typ: " + ", ".join(MAP_KINDS) + ")",
+        "# Flera ringar separeras med |; ytor ritas med even-odd så att inre ringar blir urklipp.",
+    ]
+    for kind in MAP_KINDS:
+        for rings in features[kind]:
+            out.append(kind + " " + " | ".join(
+                " ".join(f"{lat:.6f},{lon:.6f}" for lat, lon in ring) for ring in rings
+            ))
+        print(f"karta: {len(features[kind]):3} {kind}")
+    MAP_OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+    MAP_OUTPUT.write_text("\n".join(out) + "\n", encoding="utf-8")
+    print(f"skrev {MAP_OUTPUT.relative_to(ROOT)} ({MAP_OUTPUT.stat().st_size // 1024} kB)")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--input", type=Path, help="sparat Overpass-svar (JSON) i stället för att hämta")
+    parser.add_argument("--save", type=Path, help="spara det hämtade Overpass-svaret hit")
+    args = parser.parse_args()
+    data = json.loads(args.input.read_text()) if args.input else fetch()
+    if args.save:
+        args.save.write_text(json.dumps(data))
+
+    elements = data["elements"]
+    lines = main_hole_lines(elements)
+    green_polygons = [geometry(e) for e in elements if e["tags"].get("golf") == "green" and e["type"] == "way"]
+    greens = green_positions(lines, green_polygons)
+    write_kotlin(lines, greens)
+    write_map(elements)
 
 
 if __name__ == "__main__":
