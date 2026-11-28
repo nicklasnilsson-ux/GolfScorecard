@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -42,6 +43,7 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
@@ -109,6 +111,7 @@ private fun Player.displayName(index: Int): String = name.trim().ifEmpty { defau
 private const val SCREEN_LIST = "list"
 private const val SCREEN_SETUP = "setup"
 private const val SCREEN_SCORE = "score"
+private const val SCREEN_DISTANCE = "distance"
 
 @Composable
 private fun GolfScorecardScreen() {
@@ -119,6 +122,7 @@ private fun GolfScorecardScreen() {
     var selectedTee by rememberSaveable { mutableStateOf(DEFAULT_TEE) }
     var currentScreen by rememberSaveable { mutableStateOf(SCREEN_LIST) }
     var activeScorecardId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var distanceHoleIndex by rememberSaveable { mutableStateOf(0) }
 
     val savedScorecards = remember {
         mutableStateListOf<Scorecard>().apply {
@@ -291,6 +295,15 @@ private fun GolfScorecardScreen() {
                 }
             )
         }
+        SCREEN_DISTANCE -> {
+            BackHandler { currentScreen = SCREEN_SCORE }
+            DistanceScreen(
+                course = selectedCourse,
+                holeIndex = distanceHoleIndex.coerceIn(0, selectedCourse.holeCount - 1),
+                onHoleChange = { distanceHoleIndex = it.coerceIn(0, selectedCourse.holeCount - 1) },
+                onBack = { currentScreen = SCREEN_SCORE }
+            )
+        }
         else -> {
             BackHandler { currentScreen = SCREEN_SETUP }
             ScoreScreen(
@@ -307,6 +320,10 @@ private fun GolfScorecardScreen() {
                         .toMutableList()
                         .also { it[holeIndex] = value }
                     persistActive()
+                },
+                onShowDistance = { holeIndex ->
+                    distanceHoleIndex = holeIndex
+                    currentScreen = SCREEN_DISTANCE
                 },
                 onBack = { currentScreen = SCREEN_SETUP }
             )
@@ -752,6 +769,7 @@ private fun ScoreScreen(
     handicapIndexes: List<Double>,
     strokesByPlayer: List<List<Int>>,
     onSetStrokes: (playerIndex: Int, holeIndex: Int, value: Int) -> Unit,
+    onShowDistance: (holeIndex: Int) -> Unit,
     onBack: () -> Unit
 ) {
     val results = playerNames.indices.map { index ->
@@ -858,7 +876,8 @@ private fun ScoreScreen(
                         playerNames = playerNames,
                         playingHandicaps = results.map { it.playingHandicap },
                         strokesByPlayer = strokesByPlayer,
-                        onStrokesClick = { playerIndex -> pickerTarget = playerIndex to holeIndex }
+                        onStrokesClick = { playerIndex -> pickerTarget = playerIndex to holeIndex },
+                        onShowDistance = { onShowDistance(holeIndex) }
                     )
                 }
             }
@@ -873,7 +892,8 @@ private fun HoleCard(
     playerNames: List<String>,
     playingHandicaps: List<Int>,
     strokesByPlayer: List<List<Int>>,
-    onStrokesClick: (playerIndex: Int) -> Unit
+    onStrokesClick: (playerIndex: Int) -> Unit,
+    onShowDistance: () -> Unit
 ) {
     val holeNumber = holeIndex + 1
     val par = course.parPerHole[holeIndex]
@@ -894,25 +914,45 @@ private fun HoleCard(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clearAndSetSemantics {
-                        heading()
-                        contentDescription = "Hål $holeNumber, index $strokeIndex, par $par"
-                    },
-                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "$holeNumber",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "Index $strokeIndex - Par $par",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clearAndSetSemantics {
+                            heading()
+                            contentDescription = "Hål $holeNumber, index $strokeIndex, par $par"
+                        },
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "$holeNumber",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Index $strokeIndex - Par $par",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                if (course.greenFor(holeIndex) != null) {
+                    FilledTonalIconButton(
+                        onClick = onShowDistance,
+                        modifier = Modifier.padding(start = 8.dp),
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            contentColor = MaterialTheme.colorScheme.primary
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.LocationOn,
+                            contentDescription = "Avstånd till green, hål $holeNumber"
+                        )
+                    }
+                }
             }
 
             playerNames.forEachIndexed { playerIndex, name ->
@@ -1058,7 +1098,7 @@ private fun StrokesPickerDialog(
 }
 
 @Composable
-private fun BackButton(onBack: () -> Unit) {
+internal fun BackButton(onBack: () -> Unit) {
     FilledTonalIconButton(onClick = onBack) {
         Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Tillbaka")
     }

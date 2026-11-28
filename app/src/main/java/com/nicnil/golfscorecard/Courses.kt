@@ -11,7 +11,9 @@ data class CourseSetup(
     /** Index som används i slagfördelningen (på denna bana = officiellt hål-HCP). */
     val strokeAllocationIndexPerHole: List<Int>,
     /** Skala för slagfördelning, t.ex. 18 när index följer 1–18 även på 9 hål. */
-    val strokeAllocationScale: Int
+    val strokeAllocationScale: Int,
+    /** Banans fysiska hålnummer (1–27) för varje hål på slingan, t.ex. 19–27 + 1–9 för 19-09. */
+    val physicalHoleNumbers: List<Int>
 )
 
 val TEE_OPTIONS = listOf("61", "57", "53", "48")
@@ -36,11 +38,11 @@ val COURSES: List<CourseSetup> = run {
     val si19_27 = si10_27.slice(9..17)
 
     listOf(
-        CourseSetup("9_1_9", "9 hål", "1-9", 9, par1_9, si1_18.slice(0..8), si1_18.slice(0..8), 18),
-        CourseSetup("9_10_18", "9 hål", "10-18", 9, par10_18, si10_18, si10_18, 18),
-        CourseSetup("9_19_27", "9 hål", "19-27", 9, par19_27, si19_27, si19_27, 18),
-        CourseSetup("18_1_18", "18 hål", "1-18", 18, par1_18, si1_18, si1_18, 18),
-        CourseSetup("18_10_27", "18 hål", "10-27", 18, par10_27, si10_27, si10_27, 18),
+        CourseSetup("9_1_9", "9 hål", "1-9", 9, par1_9, si1_18.slice(0..8), si1_18.slice(0..8), 18, (1..9).toList()),
+        CourseSetup("9_10_18", "9 hål", "10-18", 9, par10_18, si10_18, si10_18, 18, (10..18).toList()),
+        CourseSetup("9_19_27", "9 hål", "19-27", 9, par19_27, si19_27, si19_27, 18, (19..27).toList()),
+        CourseSetup("18_1_18", "18 hål", "1-18", 18, par1_18, si1_18, si1_18, 18, (1..18).toList()),
+        CourseSetup("18_10_27", "18 hål", "10-27", 18, par10_27, si10_27, si10_27, 18, (10..27).toList()),
         CourseSetup(
             "18_19_09",
             "18 hål",
@@ -49,7 +51,8 @@ val COURSES: List<CourseSetup> = run {
             par19_27 + par1_9,
             si19_09First9 + si19_09Last9,
             si19_09First9 + si19_09Last9,
-            18
+            18,
+            (19..27).toList() + (1..9).toList()
         )
     )
 }
