@@ -1,0 +1,10 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <style name="Theme.GolfScorecard" parent="Theme.Material3.DayNight.NoActionBar">
+        <!-- Samma färg som appens bakgrund (DarkBackground i Color.kt). -->
+        <item name="android:windowBackground">#121318</item>
+        <item name="android:statusBarColor">#121318</item>
+        <item name="android:navigationBarColor">#121318</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+    </style>
+</resources>
